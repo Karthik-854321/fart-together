@@ -1,0 +1,41 @@
+{
+  "name": "raft-together",
+  "version": "1.0.0",
+  "description": "Raft Together: a physics co-op raft obstacle course for 1 to 16 players.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "vendor": "node vendor.mjs",
+    "start": "node vendor.mjs && electron .",
+    "dist": "node vendor.mjs && electron-builder",
+    "dev": "node server/relay.mjs",
+    "serve": "node server/relay.mjs",
+    "test:net": "node --experimental-websocket server/relay.test.mjs && node --experimental-websocket server/client.test.mjs"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "app.rafttogether.game",
+    "productName": "Raft Together",
+    "files": [
+      "index.html",
+      "net.js",
+      "main.js",
+      "manifest.webmanifest",
+      "icon.png",
+      "sw.js",
+      "vendor/**"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  }
+}
