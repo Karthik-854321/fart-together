@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Raft Together Talks to the Internet — A Complete Explainer</title>
+<style>
+  :root{
+    --bg:#0a171a; --bg2:#101f22; --panel:#14282c; --panel2:#1a3338;
+    --ink:#eaf6f4; --dim:#9db8b6; --teal:#3ddad7; --teal-d:#17a8a5;
+    --lime:#a8e05f; --amber:#ffc65c; --coral:#ff7a66; --violet:#b78cff;
+    --line:rgba(61,218,215,.22); --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%}
+  body{
+    background:radial-gradient(1200px 700px at 15% -10%, #14343a 0%, transparent 60%),
+               radial-gradient(900px 600px at 100% 110%, #122c33 0%, transparent 55%),
+               var(--bg);
+    color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    overflow:hidden;
+  }
+  /* ---------- deck shell ---------- */
+  #deck{position:relative;height:100vh;width:100vw;overflow:hidden}
+  .slide{
+    position:absolute;inset:0;display:none;
+    padding:clamp(18px,3.2vw,54px) clamp(18px,4vw,72px);
+    overflow:auto;
+    scrollbar-width:thin;
+  }
+  .slide.active{display:block;animation:slideIn .42s cubic-bezier(.2,.7,.3,1) both}
+  @keyframes slideIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .slide-inner{max-width:1180px;margin:0 auto;padding-bottom:86px}
+  .tight .card p{font-size:clamp(12.5px,.98vw,14px);line-height:1.5}
+  .tight .card h3{font-size:clamp(14px,1.2vw,16.5px);margin-bottom:.3em}
+  .tight table{font-size:clamp(11.8px,.94vw,13.8px)}
+  .tight th,.tight td{padding:7px 10px}
+  .tight h2{font-size:clamp(20px,2.5vw,32px);margin-bottom:.4em}
+  .dense .grid{gap:11px}
+  .dense .card{padding:13px 15px}
+  .dense .card ul{font-size:12.3px;line-height:1.5;margin:.3em 0}
+  .dense .card li{margin:.16em 0}
+  .dense .card h3{font-size:14px;margin-bottom:.25em}
+  .dense .kicker{margin-bottom:12px}
+  .story .card{padding:14px 18px}
+  .story .card p{font-size:clamp(12.2px,.99vw,14.6px);line-height:1.52}
+  .story .slide-inner{padding-bottom:70px}
+  .story h2{font-size:clamp(20px,2.4vw,31px);margin-bottom:.35em}
+  .story .chips{margin-top:10px;gap:6px}
+  .story .chip{font-size:11.5px;padding:4px 9px}
+  .tight .callout{padding:11px 15px;margin:11px 0}
+  .tight .callout p{font-size:clamp(12.5px,1vw,14.5px)}
+  .tight .slide-inner{padding-bottom:74px}
+  h1{font-size:clamp(30px,4.6vw,60px);line-height:1.04;margin:0 0 .35em;letter-spacing:-.02em}
+  h2{font-size:clamp(22px,2.9vw,38px);line-height:1.1;margin:0 0 .5em;letter-spacing:-.015em}
+  h3{font-size:clamp(15px,1.35vw,19px);margin:0 0 .5em;color:var(--teal);letter-spacing:.01em}
+  p,li{font-size:clamp(14px,1.15vw,17px);line-height:1.62;color:var(--ink)}
+  .lead{font-size:clamp(16px,1.5vw,21px);color:var(--dim);max-width:70ch}
+  .kicker{
+    display:inline-flex;align-self:flex-start;align-items:center;gap:8px;
+    font-size:12px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--teal);background:rgba(61,218,215,.09);
+    border:1px solid var(--line);border-radius:999px;padding:6px 14px;margin-bottom:18px;font-weight:600;
+  }
+  .kicker i{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 10px var(--teal)}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+  code{background:rgba(61,218,215,.1);color:#9ff0ee;padding:2px 7px;border-radius:6px;border:1px solid rgba(61,218,215,.16)}
+  .hl{color:var(--amber);font-weight:600}
+  .hl2{color:var(--lime);font-weight:600}
+  .hl3{color:var(--coral);font-weight:600}
+  .dim{color:var(--dim)}
+
+  /* ---------- layout helpers ---------- */
+  .grid{display:grid;gap:16px}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  @media(max-width:900px){.g2,.g3,.g4{grid-template-columns:1fr}}
+  .card{
+    background:linear-gradient(180deg,var(--panel),rgba(20,40,44,.62));
+    border:1px solid rgba(61,218,215,.14);border-radius:var(--radius);
+    padding:18px 20px;
+  }
+  .card h3{margin-bottom:.35em}
+  .card p{margin:0;color:var(--dim);font-size:clamp(13px,1.02vw,15px)}
+  .card.bad{border-color:rgba(255,122,102,.3)}
+  .card.good{border-color:rgba(168,224,95,.3)}
+  .card.bad h3{color:var(--coral)}
+  .card.good h3{color:var(--lime)}
+  ul{margin:.4em 0 .8em;padding-left:1.15em}
+  li{margin:.28em 0}
+  li::marker{color:var(--teal-d)}
+
+  /* ---------- tables ---------- */
+  table{width:100%;border-collapse:collapse;font-size:clamp(12.5px,1.02vw,15px)}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid rgba(61,218,215,.12);vertical-align:top}
+  th{color:var(--teal);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;white-space:nowrap}
+  td:first-child{white-space:nowrap;color:var(--ink);font-weight:600}
+  tr:hover td{background:rgba(61,218,215,.04)}
+
+  /* ---------- animations ---------- */
+  .reveal{opacity:0;animation:rise .5s cubic-bezier(.2,.7,.3,1) forwards}
+  @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  .slide.active .reveal:nth-child(1){animation-delay:.05s}
+  .slide.active .reveal:nth-child(2){animation-delay:.12s}
+  .slide.active .reveal:nth-child(3){animation-delay:.19s}
+  .slide.active .reveal:nth-child(4){animation-delay:.26s}
+  .slide.active .reveal:nth-child(5){animation-delay:.33s}
+  .slide.active .reveal:nth-child(6){animation-delay:.4s}
+
+  .flow-line{stroke:var(--teal);stroke-width:2.5;fill:none;stroke-linecap:round;
+    stroke-dasharray:8 10;animation:march 1.1s linear infinite}
+  @keyframes march{to{stroke-dashoffset:-36}}
+  .flow-line.slow{animation-duration:1.9s}
+  .pkt{fill:var(--lime);filter:drop-shadow(0 0 6px rgba(168,224,95,.9))}
+  .pkt.alt{fill:var(--amber);filter:drop-shadow(0 0 6px rgba(255,198,92,.9))}
+  .node-box{fill:rgba(61,218,215,.08);stroke:var(--teal);stroke-width:2}
+  .node-box.red{fill:rgba(255,122,102,.08);stroke:var(--coral)}
+  .lbl{fill:var(--ink);font-size:13px;font-family:inherit;font-weight:600}
+  .lbl.dim{fill:var(--dim);font-weight:400}
+  .pulse{animation:pulse 2.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+  .spin{transform-origin:center;animation:spin 8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ---------- step stepper ---------- */
+  .steps{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+  .step-btn{
+    flex:1 1 130px;min-width:118px;cursor:pointer;
+    background:var(--panel);border:1px solid rgba(61,218,215,.18);border-radius:12px;
+    padding:10px 12px;color:var(--dim);font-size:12.5px;font-weight:600;text-align:left;
+    font-family:inherit;transition:.18s;
+  }
+  .step-btn b{display:block;color:var(--teal);font-size:10.5px;letter-spacing:.12em;margin-bottom:3px}
+  .step-btn:hover{border-color:var(--teal-d);color:var(--ink)}
+  .step-btn[aria-selected="true"]{
+    background:linear-gradient(180deg,rgba(61,218,215,.2),rgba(61,218,215,.07));
+    border-color:var(--teal);color:#fff;box-shadow:0 0 0 1px rgba(61,218,215,.35),0 8px 24px -12px rgba(61,218,215,.7)
+  }
+  .step-panel{display:none}
+  .step-panel.active{display:block;animation:rise .34s ease both}
+
+  /* ---------- big numbers ---------- */
+  .stat{
+    background:linear-gradient(180deg,var(--panel),rgba(20,40,44,.5));
+    border:1px solid rgba(61,218,215,.14);border-radius:var(--radius);
+    padding:16px;text-align:center
+  }
+  .stat b{display:block;font-size:clamp(22px,2.6vw,34px);color:var(--teal);letter-spacing:-.02em;line-height:1.1}
+  .stat span{display:block;font-size:11.5px;color:var(--dim);letter-spacing:.06em;margin-top:6px;text-transform:uppercase}
+
+  /* ---------- chips ---------- */
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  .chip{
+    font-size:12px;padding:5px 11px;border-radius:999px;font-weight:600;
+    background:rgba(61,218,215,.1);border:1px solid rgba(61,218,215,.22);color:#a9eeec
+  }
+  .chip.lime{background:rgba(168,224,95,.1);border-color:rgba(168,224,95,.25);color:#cdf09a}
+  .chip.coral{background:rgba(255,122,102,.1);border-color:rgba(255,122,102,.25);color:#ffab9c}
+  .chip.violet{background:rgba(183,140,255,.1);border-color:rgba(183,140,255,.25);color:#d4bcff}
+  .chip.amber{background:rgba(255,198,92,.1);border-color:rgba(255,198,92,.25);color:#ffd894}
+
+  /* ---------- quote / callout ---------- */
+  .callout{
+    border-left:3px solid var(--amber);background:rgba(255,198,92,.07);
+    padding:14px 18px;border-radius:0 12px 12px 0;margin:16px 0
+  }
+  .callout p{margin:0;color:#ffe6b8;font-size:clamp(13.5px,1.1vw,16px)}
+  .callout.teal{border-color:var(--teal);background:rgba(61,218,215,.07)}
+  .callout.teal p{color:#b7f3f1}
+
+  /* ---------- nav ---------- */
+  #bar{position:fixed;top:0;left:0;height:3px;background:linear-gradient(90deg,var(--teal),var(--lime));width:0;z-index:60;transition:width .3s ease;box-shadow:0 0 12px rgba(61,218,215,.8)}
+  #nav{
+    position:fixed;bottom:16px;right:16px;display:flex;align-items:center;gap:8px;z-index:60;
+    background:rgba(10,23,26,.82);backdrop-filter:blur(10px);
+    border:1px solid rgba(61,218,215,.18);border-radius:999px;padding:7px 9px;
+  }
+  .nav-btn{
+    width:34px;height:34px;border-radius:50%;cursor:pointer;display:grid;place-items:center;
+    background:rgba(61,218,215,.1);border:1px solid rgba(61,218,215,.24);color:var(--teal);
+    font-size:15px;font-family:inherit;transition:.16s
+  }
+  .nav-btn:hover{background:rgba(61,218,215,.24);color:#fff}
+  .nav-btn:disabled{opacity:.3;cursor:not-allowed}
+  #counter{font-size:12px;color:var(--dim);padding:0 8px;font-variant-numeric:tabular-nums;min-width:54px;text-align:center}
+  #dots{position:fixed;left:16px;bottom:18px;display:flex;gap:5px;flex-wrap:wrap;max-width:38vw;z-index:60}
+  @media(max-width:720px){#dots,#hint{display:none}}
+  .dot{width:7px;height:7px;border-radius:50%;background:rgba(61,218,215,.22);cursor:pointer;transition:.2s;border:0;padding:0}
+  .dot.on{background:var(--teal);box-shadow:0 0 8px var(--teal);transform:scale(1.45)}
+  #hint{position:fixed;left:16px;bottom:40px;font-size:11px;color:rgba(157,184,182,.5);z-index:59;letter-spacing:.04em}
+
+  /* ---------- sequence diagram ---------- */
+  .seq{width:100%;overflow:visible}
+  .seq .lifeline{stroke:rgba(61,218,215,.22);stroke-width:1.5;stroke-dasharray:4 6}
+  .seq .msg{stroke:var(--teal);stroke-width:2;fill:none;marker-end:url(#arrowTeal);opacity:0}
+  .seq .msg.amber{stroke:var(--amber);marker-end:url(#arrowAmber)}
+  .seq .msg.lime{stroke:var(--lime);marker-end:url(#arrowLime)}
+  .slide.active .seq .msg{animation:draw .5s ease forwards}
+  .slide.active .seq .msg:nth-of-type(1){animation-delay:.15s}
+  .slide.active .seq .msg:nth-of-type(2){animation-delay:.55s}
+  .slide.active .seq .msg:nth-of-type(3){animation-delay:.95s}
+  .slide.active .seq .msg:nth-of-type(4){animation-delay:1.35s}
+  @keyframes draw{from{opacity:0;stroke-dasharray:0 600}to{opacity:1;stroke-dasharray:600 0}}
+  .seqlabel{fill:var(--ink);font-size:11.5px;font-weight:600;opacity:0}
+  .slide.active .seqlabel{animation:fadeIn .4s ease forwards}
+  .slide.active .seqlabel:nth-of-type(1){animation-delay:.2s}
+  .slide.active .seqlabel:nth-of-type(2){animation-delay:.6s}
+  .slide.active .seqlabel:nth-of-type(3){animation-delay:1s}
+  .slide.active .seqlabel:nth-of-type(4){animation-delay:1.4s}
+  @keyframes fadeIn{to{opacity:1}}
+
+  /* ---------- print ---------- */
+  @media print{
+    body{overflow:visible;background:#fff;color:#111}
+    #deck{height:auto;overflow:visible}
+    .slide{position:static;display:block!important;page-break-after:always;height:auto}
+    #nav,#dots,#bar,#hint{display:none}
+    .card,.stat{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="deck">
+
+<!-- ==================== 1. TITLE ==================== -->
+<section class="slide active" data-t="Title">
+  <div class="slide-inner" style="display:flex;flex-direction:column;justify-content:center;min-height:82vh">
+    <div class="kicker reveal"><i></i>Computer Networks · Case Study</div>
+    <h1 class="reveal">How <span style="color:var(--teal)">Raft Together</span><br>talks to the internet</h1>
+    <p class="lead reveal">A complete, kid-friendly tour of everything that happens between clicking a link and closing the game — the networking topics, the technologies, the packets, the animations, and the four real bugs we fixed along the way.</p>
+    <div class="chips reveal" style="margin-top:26px">
+      <span class="chip">Client–Server</span>
+      <span class="chip">WebSocket</span>
+      <span class="chip lime">HTTP · DNS · TLS</span>
+      <span class="chip amber">NAT · Firewalls</span>
+      <span class="chip violet">Real-time sync</span>
+      <span class="chip coral">Peer-to-Peer</span>
+    </div>
+    <p class="reveal" style="margin-top:30px;font-size:13px;color:rgba(157,184,182,.65)">
+      Use <b style="color:var(--teal)">→</b> / <b style="color:var(--teal)">Space</b> to move forward, <b style="color:var(--teal)">←</b> to go back,
+      or click the dots. Press <b style="color:var(--teal)">Ctrl/⌘+P</b> to save as PDF.
+    </p>
+  </div>
+</section>
+
+<!-- ==================== 2. STORY ==================== -->
+<section class="slide" data-t="Big idea">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>The whole story in one minute</div>
+    <h2 class="reveal">Two kids in a classroom who can't shout across it</h2>
+    <div class="grid g2 reveal" style="margin-top:8px">
+      <div class="card bad">
+        <h3>❌ The old way: shout directly</h3>
+        <p>Imagine you want to pass a note to a friend in the back row. You try to throw it straight across the room — but the teacher has put up a <b>wall of bookcases</b> between you. Every single throw hits a shelf. That is <b>peer-to-peer</b> on college Wi-Fi: your two computers try to talk directly, and the network's firewall blocks it.</p>
+      </div>
+      <div class="card good">
+        <h3>✅ The new way: pass it through the teacher's desk</h3>
+        <p>Instead, you hand your note to a <b>class monitor</b> who walks it to your friend. Every note goes through one trusted person, and <b>that path is always open</b> — because the existing door to the hallway is not boarded up. That monitor is our <b>relay server</b>. It works because it uses the <b>same door the internet already uses for every website</b>.</p>
+      </div>
+    </div>
+    <div class="callout teal reveal">
+      <p><b>The one-line version:</b> the game used to make two computers shout directly at each other, which strict networks forbid. Now every message walks through one server over the normal web door (port 443), so it works everywhere — including college Wi-Fi.</p>
+    </div>
+    <div class="grid g3 reveal" style="margin-top:18px">
+      <div class="stat"><b>1</b><span>Server</span></div>
+      <div class="stat"><b>2</b><span>Transports</span></div>
+      <div class="stat"><b>30×</b><span>Updates / second</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 3. VOCABULARY ==================== -->
+<section class="slide tight" data-t="Words">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Speak the language</div>
+    <h2 class="reveal">The nine words you need (with kid explanations)</h2>
+    <div class="grid g3 reveal">
+      <div class="card"><h3>Packet</h3><p>A tiny box of data. Big messages are cut into small boxes, each with an address label. Like sending a story one page at a time.</p></div>
+      <div class="card"><h3>Client</h3><p>Your computer or phone — the one <i>asking</i> for things. The browser tab running the game.</p></div>
+      <div class="card"><h3>Server</h3><p>A computer that is always awake and <i>answers</i>. Our relay server is the class monitor.</p></div>
+      <div class="card"><h3>IP address</h3><p>A computer's home address on the internet, like <code>142.250.183.14</code>. Needed so packets know where to go.</p></div>
+      <div class="card"><h3>Port</h3><p>The door number on that address. Port <b>443</b> is the <b>front door for secure websites</b> — nearly always open. Port 3478 is a side door that gets locked at colleges.</p></div>
+      <div class="card"><h3>Handshake</h3><p>A polite "hello, can we talk? — yes, let's agree on the rules" at the start of a conversation. Both sides must agree first.</p></div>
+      <div class="card"><h3>Protocol</h3><p>The agreed rulebook. If both speak "WebSocket", they know exactly how to open a conversation and how to shape each message.</p></div>
+      <div class="card"><h3>Latency</h3><p>The delay between sending and receiving — the time a note takes to travel. Low latency feels instant; high latency feels laggy.</p></div>
+      <div class="card"><h3>Encryption</h3><p>Scrambling the message so only the two ends can read it, like writing in a secret code. The little padlock in your browser.</p></div>
+    </div>
+    <div class="callout reveal"><p><b>Why this matters:</b> almost every networking word in this project is just a way of saying <i>"which computer, which door, and by what rules"</i>. Once you know those three, you can reason about any network.</p></div>
+  </div>
+</section>
+
+<!-- ==================== 4. THE PROBLEM ==================== -->
+<section class="slide" data-t="The problem">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Why it broke</div>
+    <h2 class="reveal">The mystery: other games worked, mine didn't</h2>
+    <p class="lead reveal">Room-code play failed on college Wi-Fi while Skribbl, Jackbox and Gartic Phone worked fine on the very same network. That clue pointed straight at the transport.</p>
+    <div class="grid g2 reveal" style="margin-top:18px">
+      <div class="card bad">
+        <h3>WebRTC / Peer-to-Peer (what we had)</h3>
+        <ul style="font-size:14px;color:var(--dim)">
+          <li>Needs a <b>direct UDP path</b> between the two players</li>
+          <li>If both are behind strict routers (<b>NAT</b>), it needs <b>STUN</b> to discover addresses</li>
+          <li>If that fails, it needs <b>TURN</b> — a relay usually on port <b>3478</b></li>
+          <li>Campus firewalls block UDP hole-punching <b>and</b> port 3478</li>
+        </ul>
+      </div>
+      <div class="card good">
+        <h3>WebSocket over TLS (what other games do)</h3>
+        <ul style="font-size:14px;color:var(--dim)">
+          <li>One long-lived connection to a server</li>
+          <li>Rides on <b>port 443</b> — the same door as HTTPS</li>
+          <li>A firewall cannot block it without breaking <b>every website</b></li>
+          <li>Server forwards messages; <b>no direct path needed</b></li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout reveal">
+      <p><b>The lesson nobody tells you:</b> adding more STUN and TURN servers cannot fix this. If the <i>transport itself</i> is blocked, you must change the transport, not tune it. That is a design lesson, not a coding one.</p>
+    </div>
+    <div class="reveal" style="margin-top:14px">
+      <h3>Why port 443 is special</h3>
+      <p class="dim" style="font-size:14.5px">When you open any secure website, your browser connects to port 443. A network that blocked 443 would block Gmail, YouTube, and the login page for the Wi-Fi itself. So it is effectively <b>guaranteed open</b>. Building on 443 means building on the one path that is always there.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 5. TWO WAYS (ANIMATED) ==================== -->
+<section class="slide tight" data-t="Two paths">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Side by side</div>
+    <h2 class="reveal">Two ways to pass a note</h2>
+
+    <h3 class="reveal">1 · Peer-to-peer — usually blocked</h3>
+    <svg class="reveal" viewBox="0 0 900 150" style="width:100%;height:auto;margin-bottom:6px" role="img" aria-label="Two computers trying to connect directly, blocked by a firewall">
+      <defs>
+        <linearGradient id="gg" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#3ddad7"/><stop offset="1" stop-color="#a8e05f"/>
+        </linearGradient>
+      </defs>
+      <!-- player A -->
+      <rect class="node-box" x="30" y="42" width="150" height="66" rx="12"/>
+      <text class="lbl" x="105" y="72" text-anchor="middle">Player A</text>
+      <text class="lbl dim" x="105" y="90" text-anchor="middle" font-size="11">home wifi</text>
+      <!-- firewall wall -->
+      <g class="pulse">
+        <rect class="node-box red" x="405" y="26" width="90" height="98" rx="8"/>
+        <text class="lbl" x="450" y="66" text-anchor="middle" font-size="12" fill="#ff7a66">FIREWALL</text>
+        <text class="lbl dim" x="450" y="84" text-anchor="middle" font-size="10">blocks UDP</text>
+        <text class="lbl dim" x="450" y="98" text-anchor="middle" font-size="10">&amp; port 3478</text>
+      </g>
+      <!-- player B -->
+      <rect class="node-box" x="720" y="42" width="150" height="66" rx="12"/>
+      <text class="lbl" x="795" y="72" text-anchor="middle">Player B</text>
+      <text class="lbl dim" x="795" y="90" text-anchor="middle" font-size="11">college wifi</text>
+      <!-- failing lines -->
+      <path d="M180 75 H400" stroke="#ff7a66" stroke-width="2.5" stroke-dasharray="6 8" fill="none" opacity=".8"/>
+      <path d="M500 75 H720" stroke="#ff7a66" stroke-width="2.5" stroke-dasharray="6 8" fill="none" opacity=".8"/>
+      <circle r="6" fill="#ff7a66">
+        <animateMotion dur="2.2s" repeatCount="indefinite" path="M180,75 H390"/>
+      </circle>
+      <text x="450" y="145" text-anchor="middle" class="lbl" fill="#ff7a66" font-size="12">✕ attack blocked — connection never opens</text>
+    </svg>
+
+    <h3 class="reveal" style="margin-top:20px">2 · Relay server on port 443 — always works</h3>
+    <svg class="reveal" viewBox="0 0 900 160" style="width:100%;height:auto" role="img" aria-label="Two computers each connecting to a relay server over port 443">
+      <rect class="node-box" x="30" y="42" width="150" height="66" rx="12"/>
+      <text class="lbl" x="105" y="72" text-anchor="middle">Player A</text>
+      <text class="lbl dim" x="105" y="90" text-anchor="middle" font-size="11">host</text>
+
+      <rect class="node-box" x="370" y="30" width="160" height="90" rx="12" style="fill:rgba(168,224,95,.1);stroke:#a8e05f"/>
+      <text class="lbl" x="450" y="62" text-anchor="middle" fill="#cdf09a">Relay Server</text>
+      <text class="lbl dim" x="450" y="80" text-anchor="middle" font-size="10.5">forwards packets</text>
+      <text class="lbl dim" x="450" y="96" text-anchor="middle" font-size="10.5">never plays the game</text>
+
+      <rect class="node-box" x="720" y="42" width="150" height="66" rx="12"/>
+      <text class="lbl" x="795" y="72" text-anchor="middle">Player B</text>
+      <text class="lbl dim" x="795" y="90" text-anchor="middle" font-size="11">guest</text>
+
+      <path class="flow-line" d="M180 75 H368"/>
+      <path class="flow-line" d="M532 75 H720"/>
+      <circle class="pkt" r="5.5"><animateMotion dur="1.5s" repeatCount="indefinite" path="M180,75 H365"/></circle>
+      <circle class="pkt alt" r="5.5"><animateMotion dur="1.5s" begin="0.75s" repeatCount="indefinite" path="M535,75 H720"/></circle>
+
+      <text x="274" y="132" text-anchor="middle" class="lbl dim" font-size="11">WSS :443</text>
+      <text x="626" y="132" text-anchor="middle" class="lbl dim" font-size="11">WSS :443</text>
+      <text x="450" y="148" text-anchor="middle" class="lbl" fill="#a8e05f" font-size="11.5">✓ both sides only ever talk to the server</text>
+    </svg>
+
+    <div class="callout teal reveal" style="margin-top:16px">
+      <p><b>Why the relay is "free" for us:</b> the server does not simulate physics or draw anything. It only reads "from" and "to" on each packet and hands it over — a few microseconds of work. All the expensive computation stays on the host player's computer.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 6. TECH STACK ==================== -->
+<section class="slide tight" data-t="Tech stack">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>What it's built with</div>
+    <h2 class="reveal">Every technology in the project, and why it's there</h2>
+    <div class="reveal" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Technology</th><th>Layer</th><th>What it does here</th><th>Why chosen</th></tr></thead>
+        <tbody>
+          <tr><td>DNS</td><td>Application</td><td>Turns a name like <code>raft.vercel.app</code> into an IP address</td><td>Humans remember names, not numbers</td></tr>
+          <tr><td>TCP</td><td>Transport</td><td>Reliable, ordered delivery of bytes</td><td>Game state must not arrive scrambled or missing</td></tr>
+          <tr><td>TLS</td><td>Presentation</td><td>Encrypts the whole connection</td><td>Required for <code>https</code>, mic access, and not leaking room traffic</td></tr>
+          <tr><td>HTTP/1.1 · HTTP/2</td><td>Application</td><td>Fetches <code>index.html</code>, <code>net.js</code>, images</td><td>One request per file, cacheable, simple to host</td></tr>
+          <tr><td>WebSocket (RFC 6455)</td><td>Application</td><td>Long-lived two-way channel; carries all gameplay packets</td><td>Low overhead: no HTTP headers on every message</td></tr>
+          <tr><td>Web Crypto · SHA-1</td><td>Security</td><td>Server proves it really understood the WebSocket upgrade</td><td>Part of the WebSocket handshake spec</td></tr>
+          <tr><td>Base64</td><td>Encoding</td><td>Encodes the 20-byte handshake hash into ASCII</td><td>Headers must be plain text</td></tr>
+          <tr><td>Binary serialization (Int16Array)</td><td>Data</td><td>Packs numbers into 2-byte slots</td><td>12-byte input packets vs ~120 for JSON text</td></tr>
+          <tr><td>Fixed-timestep physics</td><td>Simulation</td><td>Steps the world 64 times per second</td><td>Same physics on every machine, every framerate</td></tr>
+          <tr><td>Snapshot interpolation</td><td>Networking</td><td>Renders 80 ms in the past, blending between snapshots</td><td>Hides jitter and packet loss</td></tr>
+          <tr><td>WebRTC + PeerJS (fallback)</td><td>Transport</td><td>Direct P2P path when no relay is configured</td><td>Keeps LAN and unrestricted networks working with zero server</td></tr>
+          <tr><td>STUN / TURN / ICE</td><td>NAT traversal</td><td>Discovers public addresses, falls back to a media relay</td><td>Only needed for the WebRTC path</td></tr>
+          <tr><td>Service Worker</td><td>Client cache</td><td>Lets the game install and work offline</td><td>Instant repeat loads; playable with no internet</td></tr>
+          <tr><td>Node.js · http module</td><td>Server</td><td>Static file serving + WebSocket upgrade</td><td>Zero dependencies — deploys anywhere</td></tr>
+          <tr><td>Canvas 2D + Canvas UI</td><td>Rendering</td><td>Draws the river, raft, hippos, HUD</td><td>Works everywhere, no WebGL requirement</td></tr>
+          <tr><td>Web Audio API</td><td>Audio</td><td>Synthesized sound effects, no audio files</td><td>Tiny download, instant playback</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 7. STEPPER: FULL JOURNEY ==================== -->
+<section class="slide tight" data-t="Full journey">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>The complete workflow</div>
+    <h2 class="reveal">Click a stage: opening the link → closing the game</h2>
+    <div class="steps reveal" id="steps" role="tablist">
+      <button class="step-btn" role="tab" aria-selected="true" data-step="0"><b>STAGE 1</b>Open the link</button>
+      <button class="step-btn" role="tab" aria-selected="false" data-step="1"><b>STAGE 2</b>Create a room</button>
+      <button class="step-btn" role="tab" aria-selected="false" data-step="2"><b>STAGE 3</b>Friend joins</button>
+      <button class="step-btn" role="tab" aria-selected="false" data-step="3"><b>STAGE 4</b>Playing live</button>
+      <button class="step-btn" role="tab" aria-selected="false" data-step="4"><b>STAGE 5</b>Problems on the way</button>
+      <button class="step-btn" role="tab" aria-selected="false" data-step="5"><b>STAGE 6</b>Closing</button>
+    </div>
+    <div id="stepBody">
+
+      <!-- STAGE 1 -->
+      <div class="step-panel active" data-panel="0">
+        <h3>Stage 1 · You type the address and press Enter</h3>
+        <p class="lead" style="margin-bottom:14px">Six things happen before you see a single pixel of river.</p>
+        <div class="grid g2">
+          <div>
+            <ol style="font-size:14.5px;line-height:1.75">
+              <li><b>DNS lookup</b> — the browser asks "what IP address is <code>raft.vercel.app</code>?" and gets something like <code>76.76.21.21</code>. <span class="dim">(Like looking up a name in a phone book.)</span></li>
+              <li><b>TCP handshake</b> — a three-way agreement: SYN → SYN-ACK → ACK. Both sides confirm they can hear each other.</li>
+              <li><b>TLS handshake</b> — they agree on encryption keys and the browser checks the site's certificate. The padlock appears.</li>
+              <li><b>HTTP GET</b> — the browser asks for <code>/</code>; the server replies with HTML and a status code <code>200</code>.</li>
+              <li><b>More HTTP requests</b> — <code>net.js</code>, <code>manifest.webmanifest</code>, the icon, and any vendor scripts.</li>
+              <li><b>Render</b> — the browser builds the page, runs the game script, draws the dock screen.</li>
+            </ol>
+          </div>
+          <div>
+            <svg viewBox="0 0 460 320" style="width:100%;height:auto">
+              <defs>
+                <marker id="aT" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#3ddad7"/></marker>
+                <marker id="aA" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#ffc65c"/></marker>
+                <marker id="aL" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#a8e05f"/></marker>
+              </defs>
+              <rect x="14" y="14" width="112" height="42" rx="9" class="node-box"/>
+              <text x="70" y="41" text-anchor="middle" class="lbl" font-size="12">Browser</text>
+              <rect x="334" y="14" width="112" height="42" rx="9" class="node-box"/>
+              <text x="390" y="41" text-anchor="middle" class="lbl" font-size="12">Server</text>
+              <line x1="70" y1="56" x2="70" y2="310" class="lifeline"/>
+              <line x1="390" y1="56" x2="390" y2="310" class="lifeline"/>
+
+              <line x1="70" y1="86" x2="386" y2="86" stroke="#3ddad7" stroke-width="2" marker-end="url(#aT)"/>
+              <text x="228" y="79" text-anchor="middle" class="lbl dim" font-size="10.5">1 DNS: name → IP</text>
+
+              <line x1="70" y1="120" x2="386" y2="120" stroke="#3ddad7" stroke-width="2" marker-end="url(#aT)"/>
+              <line x1="390" y1="140" x2="74" y2="140" stroke="#3ddad7" stroke-width="2" marker-end="url(#aT)"/>
+              <line x1="70" y1="160" x2="386" y2="160" stroke="#3ddad7" stroke-width="2" marker-end="url(#aT)"/>
+              <text x="228" y="113" text-anchor="middle" class="lbl dim" font-size="10.5">2 TCP: SYN / SYN-ACK / ACK</text>
+
+              <line x1="70" y1="194" x2="386" y2="194" stroke="#ffc65c" stroke-width="2" marker-end="url(#aA)"/>
+              <line x1="390" y1="214" x2="74" y2="214" stroke="#ffc65c" stroke-width="2" marker-end="url(#aA)"/>
+              <text x="228" y="187" text-anchor="middle" class="lbl dim" font-size="10.5">3 TLS: keys + certificate 🔒</text>
+
+              <line x1="70" y1="248" x2="386" y2="248" stroke="#a8e05f" stroke-width="2" marker-end="url(#aL)"/>
+              <line x1="390" y1="268" x2="74" y2="268" stroke="#a8e05f" stroke-width="2" marker-end="url(#aL)"/>
+              <text x="228" y="241" text-anchor="middle" class="lbl dim" font-size="10.5">4 HTTP GET / → 200 OK + html</text>
+
+              <text x="228" y="300" text-anchor="middle" class="lbl" fill="#a8e05f" font-size="11">5 fetch net.js · 6 render the dock</text>
+            </svg>
+          </div>
+        </div>
+        <div class="callout teal"><p><b>The rule of thumb:</b> DNS finds the building, TCP opens the door, TLS makes the room soundproof, HTTP asks for the thing, and the browser builds it.</p></div>
+      </div>
+
+      <!-- STAGE 2 -->
+      <div class="step-panel" data-panel="1">
+        <h3>Stage 2 · "Create room" — the room code is born</h3>
+        <div class="grid g2">
+          <div>
+            <ol style="font-size:14.5px;line-height:1.75">
+              <li>You click <b>Create room</b>. The game picks a <b>6-character code</b> from a 32-symbol alphabet.</li>
+              <li>The browser opens a <b>WebSocket</b> to <code>wss://&lt;host&gt;/relay</code> — still port 443, reusing the TLS tunnel idea.</li>
+              <li>It sends a <code>hello</code> message: <code>{type:"hello", role:"host", code:"K7M2QX", name:"You"}</code>.</li>
+              <li>The server stores the room in a map: <code>code → {host, guests}</code>. That map <i>is</i> the "room".</li>
+              <li>Server replies <code>{type:"ready"}</code> → the game shows the lobby with the code.</li>
+            </ol>
+          </div>
+          <div>
+            <div class="card" style="margin-bottom:14px">
+              <h3>Why 6 characters?</h3>
+              <p style="margin-bottom:8px">Alphabet: <code>ABCDEFGHJKLMNPQRSTUVWXYZ23456789</code> — 32 symbols, with <b>I, O, 0, 1 left out</b> so people never confuse "O" and "zero" when reading a code aloud.</p>
+              <p style="margin-bottom:8px">Total possible codes:</p>
+              <p class="mono" style="color:var(--lime);font-size:15px">32⁶ = 1,073,741,824 ≈ 1.07 billion</p>
+              <p style="margin-top:8px">Short enough to say out loud, large enough that guessing someone's room by luck is hopeless.</p>
+            </div>
+            <div class="card">
+              <h3>Unpredictable on purpose</h3>
+              <p>Codes come from <code>crypto.getRandomValues()</code>, the browser's <b>cryptographically secure</b> random generator — not <code>Math.random()</code>. That stops anyone from predicting the next room code.</p>
+            </div>
+          </div>
+        </div>
+        <div class="callout"><p><b>Networking concept — stateful server:</b> the server remembers something between messages (the room map). That memory is why a <i>code</i> can mean a <i>place</i>. Without state, every message would be a stranger.</p></div>
+      </div>
+
+      <!-- STAGE 3 -->
+      <div class="step-panel" data-panel="2">
+        <h3>Stage 3 · Your friend types the code</h3>
+        <div class="grid g2">
+          <div>
+            <svg viewBox="0 0 440 300" style="width:100%;height:auto">
+              <rect x="10" y="10" width="96" height="38" rx="8" class="node-box"/>
+              <text x="58" y="34" text-anchor="middle" class="lbl" font-size="11.5">Host</text>
+              <rect x="172" y="10" width="96" height="38" rx="8" class="node-box" style="fill:rgba(168,224,95,.1);stroke:#a8e05f"/>
+              <text x="220" y="34" text-anchor="middle" class="lbl" font-size="11.5" fill="#cdf09a">Relay</text>
+              <rect x="334" y="10" width="96" height="38" rx="8" class="node-box"/>
+              <text x="382" y="34" text-anchor="middle" class="lbl" font-size="11.5">Guest</text>
+              <line x1="58" y1="48" x2="58" y2="290" class="lifeline"/>
+              <line x1="220" y1="48" x2="220" y2="290" class="lifeline"/>
+              <line x1="382" y1="48" x2="382" y2="290" class="lifeline"/>
+
+              <line x1="382" y1="80" x2="224" y2="80" stroke="#ffc65c" stroke-width="2" marker-end="url(#aA)"/>
+              <text x="303" y="73" text-anchor="middle" class="lbl dim" font-size="10">hello · code=K7M2QX</text>
+
+              <line x1="220" y1="112" x2="382" y2="112" stroke="#a8e05f" stroke-width="2" marker-end="url(#aL)"/>
+              <text x="303" y="105" text-anchor="middle" class="lbl dim" font-size="10">ready ✓ (you're in)</text>
+
+              <line x1="220" y1="144" x2="62" y2="144" stroke="#3ddad7" stroke-width="2" marker-end="url(#aT)"/>
+              <text x="141" y="137" text-anchor="middle" class="lbl dim" font-size="10">peer-joined</text>
+
+              <line x1="58" y1="176" x2="216" y2="176" stroke="#3ddad7" stroke-width="2" marker-end="url(#aT)"/>
+              <line x1="220" y1="196" x2="378" y2="196" stroke="#3ddad7" stroke-width="2" marker-end="url(#aT)"/>
+              <text x="140" y="169" text-anchor="middle" class="lbl dim" font-size="10">welcome slot=1</text>
+
+              <line x1="58" y1="232" x2="216" y2="232" stroke="#b78cff" stroke-width="2" marker-end="url(#aT)" opacity=".8"/>
+              <line x1="220" y1="252" x2="378" y2="252" stroke="#b78cff" stroke-width="2" marker-end="url(#aT)" opacity=".8"/>
+              <text x="140" y="225" text-anchor="middle" class="lbl dim" font-size="10">room: roster update</text>
+              <text x="300" y="280" text-anchor="middle" class="lbl" fill="#cdf09a" font-size="10.5">everyone now sees the same crew list</text>
+            </svg>
+          </div>
+          <div>
+            <ol style="font-size:14.5px;line-height:1.8">
+              <li>Guest opens its own WebSocket and sends <code>hello</code> with <code>role:"guest"</code>.</li>
+              <li>Server looks up the code in its room map.
+                <ul style="font-size:13.5px">
+                  <li>Not found → error <code>peer-unavailable</code> ("No host was found for that code")</li>
+                  <li>Full → error <code>room-full</code></li>
+                  <li>Found → added to the room, gets <code>ready</code></li>
+                </ul>
+              </li>
+              <li>Host is told <code>peer-joined</code> so it can assign a <b>slot</b> (which seat on the raft).</li>
+              <li>Host sends <code>welcome</code> with the slot and the <b>roster</b> — the list of who's playing.</li>
+              <li>Host broadcasts <code>room</code> so <i>every</i> guest's crew list matches.</li>
+            </ol>
+            <div class="callout"><p><b>Key idea — the host is the boss.</b> Guests never decide anything important; they ask, and the host answers. One authority means no arguments about where the raft is.</p></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STAGE 4 -->
+      <div class="step-panel" data-panel="3">
+        <h3>Stage 4 · The game runs — 30 packets a second, both directions</h3>
+        <div class="grid g2" style="margin-bottom:14px">
+          <div class="card good">
+            <h3>Guest → Host · your hands (30×/s)</h3>
+            <p style="margin-bottom:8px">A 12-byte binary packet with your joystick position:</p>
+            <p class="mono" style="font-size:12.5px;color:#cdf09a;line-height:1.7">Int16Array [<br>&nbsp;&nbsp;1901, ← "this is an input" magic number<br>&nbsp;&nbsp;x×1000, z×1000, aim×1000,<br>&nbsp;&nbsp;held?1:0, runNumber<br>]</p>
+            <p style="margin-top:8px">Numbers are multiplied by 1000 and stored as whole numbers because <code>Int16</code> can't hold decimals. The host divides by 1000 to get them back.</p>
+          </div>
+          <div class="card good">
+            <h3>Host → Guests · the world (30×/s)</h3>
+            <p style="margin-bottom:8px">One snapshot per raft, 50 numbers = <b>100 bytes</b>:</p>
+            <p class="mono" style="font-size:12.5px;color:#cdf09a;line-height:1.7">[1701, run, sequence,<br>&nbsp;x, y, z, yaw, vx, vz, time,<br>&nbsp;score, wipes, checkpoint,<br>&nbsp;respawn, roll, pitch, spin, omega,<br>&nbsp;…players, gas, charge…]</p>
+            <p style="margin-top:8px">Positions ×100, depth ×50, angles ×1000 — each field scaled so a 2-byte integer holds enough precision.</p>
+          </div>
+        </div>
+        <div class="grid g3">
+          <div class="stat"><b>64 Hz</b><span>Physics steps</span></div>
+          <div class="stat"><b>30 Hz</b><span>Network snapshots</span></div>
+          <div class="stat"><b>80 ms</b><span>Render delay</span></div>
+        </div>
+        <div class="callout teal" style="margin-top:16px"><p><b>Why three different rates?</b> Physics runs fast and fixed so the raft behaves identically for everyone. Networking runs slower to save bandwidth. Rendering runs behind to hide jittery arrivals — like watching a video with a small buffer so it never stutters.</p></div>
+      </div>
+
+      <!-- STAGE 5 -->
+      <div class="step-panel" data-panel="4">
+        <h3>Stage 5 · Real problems the network throws at you (and the fixes)</h3>
+        <div class="grid g2">
+          <div class="card"><h3>🕳️ Packet loss</h3><p><b>Symptom:</b> a snapshot vanishes; the raft teleports.<br><b>Fix:</b> snapshots carry a <b>sequence number</b>. If one is missing or an old one arrives late, the guest skips it instead of jumping backwards.</p></div>
+          <div class="card"><h3>⏱️ Jitter (uneven arrival)</h3><p><b>Symptom:</b> packets arrive in bursts; movement stutters.<br><b>Fix:</b> the guest renders <b>80 ms in the past</b> and <b>interpolates</b> smoothly between the last two snapshots. Seamless motion.</p></div>
+          <div class="card"><h3>🔀 Out-of-order delivery</h3><p><b>Symptom:</b> an older position overwrites a newer one.<br><b>Fix:</b> sequence numbers wrap at 30,000; a jump larger than half the range is treated as stale and dropped.</p></div>
+          <div class="card"><h3>📮 Backpressure</h3><p><b>Symptom:</b> a slow guest's buffer fills up and lag spreads.<br><b>Fix:</b> snapshots are skipped unless <code>bufferedAmount &lt; 24 KB</code>. Better to drop a frame than freeze everyone.</p></div>
+          <div class="card"><h3>👻 Echo</h3><p><b>Symptom:</b> you receive your own messages and the room state corrupts.<br><b>Fix:</b> the server <b>never</b> writes a packet back to its sender. (This was a real bug we found while testing.)</p></div>
+          <div class="card"><h3>🎭 Message confusion</h3><p><b>Symptom:</b> input from player 2 moves player 3's rafter.<br><b>Fix:</b> each forwarded packet is tagged with a <b>sender id</b>, so the host knows whose hands those are.</p></div>
+          <div class="card"><h3>💀 Dead connections</h3><p><b>Symptom:</b> a laptop sleeps; the room waits forever.<br><b>Fix:</b> <b>heartbeat ping/pong</b> every 20 s; three silent intervals and the socket is closed cleanly.</p></div>
+          <div class="card"><h3>🌊 Flooding / abuse</h3><p><b>Symptom:</b> one client hammers the server.<br><b>Fix:</b> <b>rate limit</b> of 240 packets/second per socket and a 64 KB maximum message.</p></div>
+        </div>
+      </div>
+
+      <!-- STAGE 6 -->
+      <div class="step-panel" data-panel="5">
+        <h3>Stage 6 · Closing the room cleanly</h3>
+        <div class="grid g2">
+          <div>
+            <ol style="font-size:14.5px;line-height:1.8">
+              <li>You click <b>Leave</b>. The game sends a <code>leave</code> message, then a WebSocket <b>close frame</b> with code <code>1000</code> ("normal closure").</li>
+              <li>The server removes you from the room and tells the others.</li>
+              <li>If the <b>host</b> leaves, every guest gets <code>host-left</code>, the room is deleted, and the code is freed for reuse.</li>
+              <li>If a <b>guest</b> leaves, the host gets <code>peer-left</code> and re-splits the raft seats. The run continues.</li>
+              <li>Idle rooms are swept after <b>1 hour</b> so a forgotten tab can't leak memory forever.</li>
+            </ol>
+          </div>
+          <div>
+            <div class="card" style="margin-bottom:14px">
+              <h3>Close codes matter</h3>
+              <table style="font-size:12.5px">
+                <tr><td>1000</td><td>Normal — you left on purpose</td></tr>
+                <tr><td>1001</td><td>Going away — tab closed / heartbeat lost</td></tr>
+                <tr><td>1008</td><td>Policy violation — rate limit hit</td></tr>
+                <tr><td>1009</td><td>Message too big</td></tr>
+                <tr><td>1011</td><td>Server error</td></tr>
+              </table>
+            </div>
+            <div class="card">
+              <h3>Stale-state guard</h3>
+              <p>The game keeps a counter called <code>netEpoch</code>. Every connect/disconnect bumps it. Async callbacks check "am I still the current session?" before touching the game — so a slow reply from a room you already left is ignored instead of crashing the lobby.</p>
+            </div>
+          </div>
+        </div>
+        <div class="callout"><p><b>Why bother closing properly?</b> Every open connection is a phone line held up. Clean closing frees memory on the server, frees the room code, and tells your friends immediately instead of making them wait for a timeout.</p></div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 8. PACKET ANATOMY ==================== -->
+<section class="slide tight" data-t="Packet anatomy">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Zoom in</div>
+    <h2 class="reveal">What a packet actually looks like on the wire</h2>
+    <p class="lead reveal">Every WebSocket message is wrapped in a tiny frame. The server builds these by hand — that is why it needs no libraries.</p>
+
+    <svg class="reveal" viewBox="0 0 900 120" style="width:100%;max-width:820px;height:auto;margin:10px 0 2px">
+      <g font-family="inherit">
+        <rect x="20" y="30" width="52" height="52" rx="6" fill="rgba(61,218,215,.16)" stroke="#3ddad7"/>
+        <text x="46" y="30" text-anchor="middle" class="lbl" font-size="10">byte 0</text>
+        <text x="46" y="63" text-anchor="middle" class="lbl" font-size="13">FIN<br>+op</text>
+
+        <rect x="76" y="30" width="52" height="52" rx="6" fill="rgba(61,218,215,.16)" stroke="#3ddad7"/>
+        <text x="102" y="30" text-anchor="middle" class="lbl" font-size="10">byte 1</text>
+        <text x="102" y="63" text-anchor="middle" class="lbl" font-size="13">MASK<br>+len</text>
+
+        <rect x="132" y="30" width="72" height="52" rx="6" fill="rgba(255,198,92,.16)" stroke="#ffc65c"/>
+        <text x="168" y="30" text-anchor="middle" class="lbl" font-size="10">optional</text>
+        <text x="168" y="63" text-anchor="middle" class="lbl" font-size="12">extended<br>length</text>
+
+        <rect x="208" y="30" width="76" height="52" rx="6" fill="rgba(255,122,102,.16)" stroke="#ff7a66"/>
+        <text x="246" y="30" text-anchor="middle" class="lbl" font-size="10">4 bytes</text>
+        <text x="246" y="63" text-anchor="middle" class="lbl" font-size="12">mask<br>key</text>
+
+        <rect x="288" y="30" width="240" height="52" rx="6" fill="rgba(168,224,95,.16)" stroke="#a8e05f"/>
+        <text x="408" y="30" text-anchor="middle" class="lbl" font-size="10">payload</text>
+        <text x="408" y="63" text-anchor="middle" class="lbl" font-size="12">your 12 bytes of input, XOR-scrambled</text>
+
+        <circle class="pkt" r="5" cy="96"><animateMotion dur="3s" repeatCount="indefinite" path="M20,96 H528"/></circle>
+        <text x="560" y="100" class="lbl dim" font-size="11">← travels left to right</text>
+      </g>
+    </svg>
+
+    <div class="grid g3 reveal" style="margin-top:10px">
+      <div class="card">
+        <h3>FIN + opcode</h3>
+        <p>Tells the receiver: "this is the last piece" and "is this text (1) or binary (2)?" Opcode 8 = close, 9 = ping, 10 = pong.</p>
+      </div>
+      <div class="card">
+        <h3>Mask bit</h3>
+        <p>Clients <b>must</b> scramble payloads with a random key; servers must not. This stops broken proxies from caching game data. Getting this bit wrong made every browser reject the connection — one of the four bugs we fixed.</p>
+      </div>
+      <div class="card">
+        <h3>XOR masking</h3>
+        <p>Each byte is XOR-ed with a repeating 4-byte key, then undone on arrival. Cheap, and it keeps the data from looking like valid commands to middleboxes.</p>
+      </div>
+    </div>
+
+    <div class="callout teal reveal">
+      <p><b>Bandwidth maths:</b> a snapshot is 100 bytes × 4 players ≈ 400 bytes, 30 times a second ≈ <b>12 KB/s</b> per guest — roughly a tenth of one low-quality video stream. The game is cheap on data because it sends <b>numbers, not pictures</b>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 9. WHY IT WORKS ==================== -->
+<section class="slide tight" data-t="Why these choices">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Design reasoning</div>
+    <h2 class="reveal">Why each decision was made — and what it buys</h2>
+    <div class="reveal" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Decision</th><th>Alternative rejected</th><th>Why it wins</th></tr></thead>
+        <tbody>
+          <tr><td>Relay over WSS :443</td><td>Peer-to-peer WebRTC</td><td>Works behind any firewall that allows websites — the actual bug being fixed</td></tr>
+          <tr><td>Keep PeerJS as fallback</td><td>Delete it entirely</td><td>Zero-server LAN play still works; nothing was lost by adding the relay</td></tr>
+          <tr><td>Host-authoritative</td><td>Every player simulates</td><td>One truth means no desync, no arguing, and cheating is much harder</td></tr>
+          <tr><td>Binary Int16 packets</td><td>JSON text</td><td>~10× smaller and faster to parse at 30 packets/second</td></tr>
+          <tr><td>Send snapshots, not inputs</td><td>Lockstep inputs</td><td>Late joiners get the current state instantly; one lost input can't break the world</td></tr>
+          <tr><td>Render 80 ms behind</td><td>Draw exactly what arrived</td><td>Absorbs jitter — smooth motion even on a shaky connection</td></tr>
+          <tr><td>Fixed 64 Hz physics</td><td>Physics tied to framerate</td><td>A 144 Hz laptop and a 30 fps phone produce the same raft motion</td></tr>
+          <tr><td>Zero-dependency server</td><td>Express + ws</td><td>Deploys to any Node host with no install step, no supply-chain risk</td></tr>
+          <tr><td>Server serves the game too</td><td>Separate CDN</td><td>One deploy, one URL, no CORS configuration</td></tr>
+          <tr><td>Service worker offline cache</td><td>Always fetch fresh</td><td>Solo play works on a train with no signal</td></tr>
+          <tr><td>Short spoken room codes</td><td>Long invite URLs only</td><td>A 10-year-old can read a code across a room; also less intimidating</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout reveal" style="margin-top:16px">
+      <p><b>The meta-lesson for your presentation:</b> good networking design is mostly about <i>picking the path that is allowed</i>, then <i>accepting that the network will misbehave</i> and planning for loss, delay, duplication and disconnection from the start.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 10. TOPICS COVERED ==================== -->
+<section class="slide tight dense" data-t="Syllabus map">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Exam-ready · part one</div>
+    <h2 class="reveal">Computer networks topics this project demonstrates</h2>
+    <div class="grid g2 reveal">
+      <div class="card">
+        <h3>Layers &amp; models</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>OSI / TCP-IP layering</b> — DNS &amp; HTTP (application), TLS (presentation), TCP (transport), IP (network), Wi-Fi/Ethernet (link)</li>
+          <li><b>Encapsulation</b> — game data → WebSocket frame → TCP segment → IP packet → Wi-Fi frame</li>
+          <li><b>Ports &amp; sockets</b> — 443 for HTTPS/WSS, 8787 for local dev</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Application protocols</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>DNS</b> resolution to an IP</li>
+          <li><b>HTTP</b> request/response, status codes, caching</li>
+          <li><b>WebSocket</b> full-duplex upgrade, framing, heartbeat, close codes</li>
+          <li><b>HTTPS/TLS</b> certificate validation, encryption</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Transport behaviour</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>TCP vs UDP</b> — why TCP's ordering is used here, and when UDP/WebRTC is preferred</li>
+          <li><b>Latency, jitter, packet loss</b> and their visible symptoms</li>
+          <li><b>Flow control / backpressure</b> — <code>bufferedAmount</code> throttling</li>
+          <li><b>Timeouts &amp; retries</b> — connect timers, heartbeat, idle sweeps</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Architecture</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>Client–server</b> model and <b>stateful</b> server design</li>
+          <li><b>Peer-to-peer</b> model and its limits</li>
+          <li><b>Host-authoritative</b> state, single source of truth</li>
+          <li><b>Broadcast vs unicast</b> routing through a relay</li>
+        </ul>
+      </div>
+            </div>
+  </div>
+</section>
+
+<section class="slide tight dense" data-t="Syllabus map 2">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Exam-ready · part two</div>
+    <h2 class="reveal">Security, NAT, real-time sync and practice</h2>
+    <div class="grid g2 reveal">
+<div class="card">
+        <h3>Security</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>Hashing (SHA-1)</b> and <b>Base64</b> in the handshake</li>
+          <li><b>CSPRNG</b> (<code>crypto.getRandomValues</code>) for unguessable codes</li>
+          <li><b>Rate limiting</b> and <b>size limits</b> against abuse</li>
+          <li><b>Input validation</b> — every message is type- and range-checked</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>NAT &amp; firewalls</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>NAT</b> and why two home routers hide each other</li>
+          <li><b>STUN</b> (find your public address), <b>TURN</b> (relay media), <b>ICE</b> (try everything)</li>
+          <li><b>Firewall policy</b> — why 443 is open and 3478 is not</li>
+          <li><b>NAT traversal</b> vs <b>avoiding NAT entirely</b></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Real-time techniques</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>Snapshot synchronisation</b> at a fixed tick rate</li>
+          <li><b>Interpolation</b> and <b>extrapolation</b></li>
+          <li><b>Sequence numbers</b> for ordering and dedupe</li>
+          <li><b>Binary serialization</b> and fixed-point number scaling</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Engineering practice</h3>
+        <ul style="font-size:13.5px;color:var(--dim)">
+          <li><b>Graceful degradation</b> — relay → PeerJS → solo</li>
+          <li><b>End-to-end testing</b> — 41 automated checks</li>
+          <li><b>Observability</b> — <code>/healthz</code>, explicit error messages</li>
+          <li><b>Deployment</b> — static hosting vs long-lived sockets</li>
+        </ul>
+      </div>
+    </div>
+  
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 11. BUGS ==================== -->
+<section class="slide tight" data-t="Bugs fixed">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Real debugging</div>
+    <h2 class="reveal">Four bugs the tests caught — a case study in debugging</h2>
+    <div class="grid g2 reveal">
+      <div class="card bad">
+        <h3>1 · "Frame cannot be masked"</h3>
+        <p>Every browser rejected the connection instantly. Cause: the server was setting the <b>mask bit</b> on frames it sent, while leaving the payload unmasked. Browsers treat that as a protocol violation.<br><br><b>Lesson:</b> in RFC 6455, clients mask and servers must not. One bit, total failure.</p>
+      </div>
+      <div class="card bad">
+        <h3>2 · The server echoed your own messages</h3>
+        <p>The handler wrote each incoming frame back to the sender. Result: players received their own packets, and the room's crew list duplicated itself.<br><br><b>Lesson:</b> in a relay, "forward" and "reply" are different things — be explicit.</p>
+      </div>
+      <div class="card bad">
+        <h3>3 · JSON arrived as raw text</h3>
+        <p>The game checks <code>typeof d !== 'object'</code> before acting. PeerJS hands it a parsed object, but the relay was handing it a string — so every message was <b>silently ignored</b>. No error, no crash, just a frozen lobby.<br><br><b>Lesson:</b> silent drops are worse than crashes. Log when you discard.</p>
+      </div>
+      <div class="card bad">
+        <h3>4 · Whose hands are these?</h3>
+        <p>The host keeps one socket for <i>all</i> guests. Without a sender tag, one player's input could be applied to another player's rafter.<br><br><b>Fix:</b> the relay tags each forwarded packet with a sender id. <b>Lesson:</b> on a shared channel, always carry identity with the data.</p>
+      </div>
+    </div>
+    <div class="grid g3 reveal" style="margin-top:16px">
+      <div class="stat"><b>19</b><span>Server checks</span></div>
+      <div class="stat"><b>22</b><span>Client checks</span></div>
+      <div class="stat"><b>0</b><span>Failures</span></div>
+    </div>
+    <div class="callout reveal" style="margin-top:16px"><p><b>How the bugs were found:</b> by writing a test that plays the role of two players at once — a host and a guest — and asserting on what each side <i>actually receives</i>. Manual clicking rarely reveals a missing sender tag; automated assertions do.</p></div>
+  </div>
+</section>
+
+<!-- ==================== 12. NUMBERS ==================== -->
+<section class="slide" data-t="Numbers">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Cheat sheet</div>
+    <h2 class="reveal">Every number worth quoting</h2>
+    <div class="grid g4 reveal">
+      <div class="stat"><b>443</b><span>Port used (WSS)</span></div>
+      <div class="stat"><b>32⁶</b><span>Possible room codes</span></div>
+      <div class="stat"><b>1.07B</b><span>= codes</span></div>
+      <div class="stat"><b>12 B</b><span>Input packet</span></div>
+      <div class="stat"><b>100 B</b><span>Snapshot / raft</span></div>
+      <div class="stat"><b>30 /s</b><span>Snapshot rate</span></div>
+      <div class="stat"><b>64 /s</b><span>Physics rate</span></div>
+      <div class="stat"><b>80 ms</b><span>Interpolation delay</span></div>
+      <div class="stat"><b>12 KB/s</b><span>Data per guest</span></div>
+      <div class="stat"><b>24 KB</b><span>Backpressure limit</span></div>
+      <div class="stat"><b>240 /s</b><span>Rate limit</span></div>
+      <div class="stat"><b>64 KB</b><span>Max message</span></div>
+      <div class="stat"><b>20 s</b><span>Heartbeat</span></div>
+      <div class="stat"><b>1 h</b><span>Idle room sweep</span></div>
+      <div class="stat"><b>16</b><span>Max players</span></div>
+      <div class="stat"><b>0</b><span>npm dependencies</span></div>
+    </div>
+    <div class="callout teal reveal" style="margin-top:18px">
+      <p><b>Quick comparison for context:</b> a 1080p video stream is several <b>megabits</b> per second. This game's networking is about <b>12 kilobytes</b> per second per guest — roughly a thousand times smaller — because it transmits a description of the world, not pictures of it.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 13. LIMITS ==================== -->
+<section class="slide tight" data-t="Honest limits">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Be honest in the viva</div>
+    <h2 class="reveal">What this design does <span class="hl3">not</span> solve</h2>
+    <div class="grid g2 reveal">
+      <div class="card bad"><h3>Voice chat on blocked networks</h3><p>Voice needs WebRTC audio, which the relay cannot carry (it would need to route media streams). On a WebRTC-blocking network, text chat works and voice does not. The code degrades gracefully instead of throwing an error.</p></div>
+      <div class="card bad"><h3>A single relay is a single point of failure</h3><p>If the relay goes down, rooms go down. For a class or a group of friends that is fine. At public scale you would need several servers, sticky sessions, or a shared pub/sub layer — genuinely out of scope here.</p></div>
+      <div class="card bad"><h3>The relay is extra latency</h3><p>Peer-to-peer can be faster when it works, because the packets travel a shorter route. The relay adds one hop. We accepted that trade: <b>always working beats sometimes fastest</b>.</p></div>
+      <div class="card bad"><h3>Vercel cannot host it</h3><p>Vercel's static hosting cannot hold a WebSocket open. The relay needs a host that runs Node — Render, Railway, Fly.io, a VPS. This is a real deployment constraint, not a bug.</p></div>
+      <div class="card bad"><h3>The host still has authority</h3><p>If the host's computer is slow, everyone feels it, because the host simulates the world. A fully server-authoritative design would fix that but costs much more to run.</p></div>
+      <div class="card bad"><h3>Not cheat-proof</h3><p>A modified host client could lie about the world. Stopping that requires the server to simulate the game, which is a much bigger system.</p></div>
+    </div>
+    <div class="callout reveal"><p><b>Why saying this makes the presentation stronger:</b> knowing the boundaries of your own design — and being able to name the fix for each — is what separates "it works" from "I understand it".</p></div>
+  </div>
+</section>
+
+<!-- ==================== 14. 10-YEAR-OLD VERSION ==================== -->
+<section class="slide tight story" data-t="Story part 1">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Explain it to a 10-year-old · part one</div>
+    <h2 class="reveal">The wall, the net, and the mail slot</h2>
+    <div class="card good reveal" style="padding:20px 24px">
+      <p style="font-size:clamp(14px,1.28vw,18px);line-height:1.8;color:var(--ink)">
+        Imagine you and your friend live in two houses with a <b>big wall</b> between them. You want to play a game together, so you keep throwing balls over the wall. But there's a <b>net</b> on top of the wall, and every ball bounces back. That's why your game didn't work at your college — the computers were trying to throw balls straight at each other, and the Wi-Fi said <i>no</i>.
+        <br><br>
+        Then you notice something: <b>there's a mail slot in the wall that's always open</b>, because the postman uses it for everyone's letters. So instead of throwing balls, you write tiny notes and post them through the slot to a <b>helper standing on the other side</b>. The helper reads only two things — <i>who it's from</i> and <i>who it's for</i> — and passes it on. Your friend gets the note, writes back, and the helper passes that too.
+      </p>
+    </div>
+    <div class="chips reveal" style="margin-top:18px">
+      <span class="chip">ball over the wall = peer-to-peer</span>
+      <span class="chip lime">mail slot = port 443</span>
+      <span class="chip amber">helper = relay server</span>
+    </div>
+  </div>
+</section>
+
+<section class="slide tight story" data-t="Story part 2">
+  <div class="slide-inner">
+    <div class="kicker reveal"><i></i>Explain it to a 10-year-old · part two</div>
+    <h2 class="reveal">Now you can play</h2>
+    <div class="card good reveal" style="padding:20px 24px">
+      <p style="font-size:clamp(14px,1.28vw,18px);line-height:1.8;color:var(--ink)">
+        Your notes are tiny pieces of paper with numbers on them, like <span class="mono">"x=3, z=7, jumping=yes"</span>, <b>30 times every second</b>. Your friend's computer reads them and moves your raft to match.
+        <br><br>
+        If a note gets lost in the wind, nobody panics — the next note fixes it. If notes arrive out of order, your friend knows because each one is <b>numbered</b>. And if the helper stops answering, you get a message saying <i>"connection lost"</i> instead of a frozen screen forever.
+        <br><br>
+        That mail slot with the helper behind it? In computer words it's called a <b>WebSocket relay on port 443</b>. But it's still just a mail slot.
+      </p>
+    </div>
+    <div class="chips reveal" style="margin-top:18px">
+      <span class="chip violet">numbered notes = sequence numbers</span>
+      <span class="chip coral">lost note = packet loss</span>
+      <span class="chip">"connection lost" = clean failure, not a freeze</span>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 15. SUMMARY ==================== -->
+<section class="slide" data-t="Summary">
+  <div class="slide-inner" style="display:flex;flex-direction:column;justify-content:center;min-height:78vh">
+    <div class="kicker reveal"><i></i>Thank you</div>
+    <h2 class="reveal">Six sentences that summarise the project</h2>
+    <div class="grid g2 reveal" style="margin-top:10px">
+      <div class="card"><h3>1 · The problem</h3><p>Room-code play relied on peer-to-peer WebRTC, which strict campus networks block by design.</p></div>
+      <div class="card"><h3>2 · The diagnosis</h3><p>Other browser games worked because they only ever use WSS on port 443 — the same door as normal HTTPS.</p></div>
+      <div class="card"><h3>3 · The fix</h3><p>A zero-dependency WebSocket relay now forwards the host's state to guests over that always-open door.</p></div>
+      <div class="card"><h3>4 · The compatibility trick</h3><p>A small shim makes the relay look exactly like the PeerJS API, so the game code needed no rewrite.</p></div>
+      <div class="card"><h3>5 · The real-time engineering</h3><p>30 Hz binary snapshots, 64 Hz physics, 80 ms interpolation, sequence numbers and backpressure keep the raft smooth on an imperfect network.</p></div>
+      <div class="card"><h3>6 · The verification</h3><p>41 automated checks against a live server caught four genuine protocol bugs before any player saw them.</p></div>
+    </div>
+    <div class="callout teal reveal" style="margin-top:20px">
+      <p><b>The one thing to remember:</b> don't fight the firewall — <b>use the door it already keeps open</b>. And assume the network will lose, delay, duplicate and reorder everything, then design for that from the start.</p>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<div id="dots"></div>
+<div id="hint">← → to navigate · Ctrl/⌘+P for PDF</div>
+<div id="nav">
+  <button class="nav-btn" id="prev" aria-label="Previous slide">‹</button>
+  <span id="counter">1 / 15</span>
+  <button class="nav-btn" id="next" aria-label="Next slide">›</button>
+</div>
+
+<script>
+(function(){
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var dots = document.getElementById('dots');
+  var counter = document.getElementById('counter');
+  var bar = document.getElementById('bar');
+  var prevBtn = document.getElementById('prev');
+  var nextBtn = document.getElementById('next');
+  var current = 0;
+
+  // build dot rail
+  slides.forEach(function(s, i){
+    var d = document.createElement('button');
+    d.className = 'dot' + (i === 0 ? ' on' : '');
+    d.setAttribute('aria-label', 'Slide ' + (i + 1) + (s.dataset.t ? ': ' + s.dataset.t : ''));
+    d.addEventListener('click', function(){ go(i); });
+    dots.appendChild(d);
+  });
+  var dotEls = Array.prototype.slice.call(dots.children);
+
+  function go(i){
+    if (i < 0) i = 0;
+    if (i > slides.length - 1) i = slides.length - 1;
+    slides[current].classList.remove('active');
+    dotEls[current].classList.remove('on');
+    current = i;
+    var s = slides[current];
+    s.classList.add('active');
+    dotEls[current].classList.add('on');
+    s.scrollTop = 0;
+    counter.textContent = (current + 1) + ' / ' + slides.length;
+    bar.style.width = ((current + 1) / slides.length * 100) + '%';
+    prevBtn.disabled = current === 0;
+    nextBtn.disabled = current === slides.length - 1;
+    // restart reveal animations
+    s.querySelectorAll('.reveal').forEach(function(el){
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = '';
+    });
+  }
+
+  prevBtn.addEventListener('click', function(){ go(current - 1); });
+  nextBtn.addEventListener('click', function(){ go(current + 1); });
+
+  document.addEventListener('keydown', function(e){
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea') return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(current + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(current - 1); }
+    else if (e.key === 'Home') { e.preventDefault(); go(0); }
+    else if (e.key === 'End') { e.preventDefault(); go(slides.length - 1); }
+  });
+
+  // swipe support for phones
+  var startX = 0, startY = 0;
+  document.addEventListener('touchstart', function(e){
+    startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchend', function(e){
+    var dx = e.changedTouches[0].clientX - startX;
+    var dy = e.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)) go(current + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+
+  // ---- stepper on the "Full journey" slide ----
+  var stepBtns = Array.prototype.slice.call(document.querySelectorAll('.step-btn'));
+  var stepPanels = Array.prototype.slice.call(document.querySelectorAll('.step-panel'));
+  function showStep(n){
+    stepBtns.forEach(function(b){ b.setAttribute('aria-selected', String(Number(b.dataset.step) === n)); });
+    stepPanels.forEach(function(p){ p.classList.toggle('active', Number(p.dataset.panel) === n); });
+  }
+  stepBtns.forEach(function(b){
+    b.addEventListener('click', function(){ showStep(Number(b.dataset.step)); });
+  });
+
+  go(0);
+})();
+</script>
+</body>
+</html>

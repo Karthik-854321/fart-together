@@ -1,0 +1,12 @@
+# Render blueprint: one free service that runs BOTH the game and the room relay.
+# In Render: New → Blueprint → connect this repo → Apply.
+# The server has zero npm dependencies, so the build step is only there to skip Electron.
+services:
+  - type: web
+    name: raft-together
+    runtime: node
+    plan: free
+    region: singapore          # closest to Andhra Pradesh; change to tokyo/oregon if you like
+    buildCommand: npm install --omit=dev
+    startCommand: node server/relay.mjs
+    healthCheckPath: /healthz

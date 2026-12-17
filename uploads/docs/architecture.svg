@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ar" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 z" fill="#0b6b7a"/>
+    </marker>
+    <marker id="arG" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 z" fill="#2e8b57"/>
+    </marker>
+    <marker id="arR" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 z" fill="#c0392b"/>
+    </marker>
+    <marker id="arA" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 z" fill="#b8860b"/>
+    </marker>
+    <marker id="arB" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 z" fill="#2f80ed"/>
+    </marker>
+    <linearGradient id="relayGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef7f8"/>
+      <stop offset="1" stop-color="#e2f0f2"/>
+    </linearGradient>
+    <linearGradient id="hostGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f9fb"/>
+      <stop offset="1" stop-color="#e9f2f5"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1600" height="1180" fill="#ffffff"/>
+
+  <!-- ═══════════════ TITLE ═══════════════ -->
+  <text x="50" y="58" font-size="33" font-weight="bold" fill="#12313a">Raft Together — Online Play Architecture</text>
+  <text x="50" y="88" font-size="17" fill="#5c7076">Room-code multiplayer relayed over WebSocket + TLS on port 443 — reaches players on restricted campus, office and hotel networks</text>
+  <line x1="50" y1="108" x2="1550" y2="108" stroke="#d8e0e4" stroke-width="2"/>
+
+  <!-- tier labels -->
+  <text x="50" y="152" font-size="11.5" font-weight="bold" fill="#8a9ba1" letter-spacing="2">CLIENT AND RELAY TIERS</text>
+
+  <!-- ═══════════════ HOST ═══════════════ -->
+  <rect x="70" y="176" width="360" height="272" rx="12" fill="url(#hostGrad)" stroke="#0b6b7a" stroke-width="2.5"/>
+  <rect x="70" y="176" width="360" height="46" rx="12" fill="#0b6b7a"/>
+  <rect x="70" y="204" width="360" height="18" fill="#0b6b7a"/>
+  <text x="94" y="206" font-size="19" font-weight="bold" fill="#ffffff">HOST  ·  Player A's browser</text>
+  <text x="94" y="254" font-size="14.5" fill="#1a2b32">• Holds the authoritative game state</text>
+  <text x="94" y="280" font-size="14.5" fill="#1a2b32">• Steps physics at a fixed 64 Hz</text>
+  <text x="94" y="306" font-size="14.5" fill="#1a2b32">• Broadcasts a snapshot 30× per second</text>
+  <text x="94" y="332" font-size="14.5" fill="#1a2b32">• Assigns each guest a raft seat</text>
+  <text x="94" y="358" font-size="14.5" fill="#1a2b32">• One WebSocket for the whole room</text>
+  <rect x="94" y="380" width="312" height="42" rx="7" fill="#ffffff" stroke="#c9d9de"/>
+  <text x="108" y="407" font-size="13" fill="#0b6b7a" font-weight="bold">net.js → RaftNet.Peer (relay transport)</text>
+
+  <!-- ═══════════════ GUESTS ═══════════════ -->
+  <rect x="1160" y="176" width="360" height="126" rx="12" fill="url(#hostGrad)" stroke="#2f80ed" stroke-width="2.5"/>
+  <rect x="1160" y="176" width="360" height="42" rx="12" fill="#2f80ed"/>
+  <rect x="1160" y="200" width="360" height="18" fill="#2f80ed"/>
+  <text x="1184" y="204" font-size="18" font-weight="bold" fill="#ffffff">GUEST  ·  Player B</text>
+  <text x="1184" y="248" font-size="14" fill="#1a2b32">• Sends input 30× per second (12 bytes)</text>
+  <text x="1184" y="272" font-size="14" fill="#1a2b32">• Renders 80 ms behind, interpolated</text>
+
+  <rect x="1160" y="322" width="360" height="126" rx="12" fill="url(#hostGrad)" stroke="#2f80ed" stroke-width="2.5"/>
+  <rect x="1160" y="322" width="360" height="42" rx="12" fill="#2f80ed"/>
+  <rect x="1160" y="346" width="360" height="18" fill="#2f80ed"/>
+  <text x="1184" y="350" font-size="18" font-weight="bold" fill="#ffffff">GUEST  ·  Player C</text>
+  <text x="1184" y="394" font-size="14" fill="#1a2b32">• Sends input 30× per second (12 bytes)</text>
+  <text x="1184" y="418" font-size="14" fill="#1a2b32">• Never runs its own physics simulation</text>
+
+  <!-- ═══════════════ RELAY SERVER ═══════════════ -->
+  <rect x="596" y="176" width="408" height="272" rx="12" fill="url(#relayGrad)" stroke="#2e8b57" stroke-width="2.5"/>
+  <rect x="596" y="176" width="408" height="46" rx="12" fill="#2e8b57"/>
+  <rect x="596" y="204" width="408" height="18" fill="#2e8b57"/>
+  <text x="620" y="206" font-size="18" font-weight="bold" fill="#ffffff">RELAY SERVER</text>
+  <text x="984" y="206" font-size="12" fill="#c9ecd6" text-anchor="end">Node.js · zero dependencies</text>
+
+  <rect x="616" y="236" width="368" height="44" rx="7" fill="#ffffff" stroke="#b9d8c5"/>
+  <text x="630" y="256" font-size="13.5" font-weight="bold" fill="#2e8b57">HTTP static server</text>
+  <text x="630" y="272" font-size="12" fill="#5c7076">serves index.html, net.js, manifest, service worker</text>
+
+  <rect x="616" y="288" width="368" height="44" rx="7" fill="#ffffff" stroke="#b9d8c5"/>
+  <text x="630" y="308" font-size="13.5" font-weight="bold" fill="#2e8b57">WebSocket endpoint  /relay</text>
+  <text x="630" y="324" font-size="12" fill="#5c7076">handshake, framing, heartbeat, rate limit</text>
+
+  <rect x="616" y="340" width="368" height="88" rx="7" fill="#ffffff" stroke="#b9d8c5"/>
+  <text x="630" y="360" font-size="13.5" font-weight="bold" fill="#2e8b57">Room registry (in memory)</text>
+  <text x="630" y="381" font-size="12.5" font-family="Courier New, monospace" fill="#1a2b32">{ "K7M2QX" : { host, guests[] } }</text>
+  <text x="630" y="401" font-size="12" fill="#5c7076">Forwards packets only — never runs game logic.</text>
+  <text x="630" y="418" font-size="12" fill="#5c7076">Knows nothing about rafts, physics or scores.</text>
+
+  <!-- port badges -->
+  <rect x="700" y="136" width="200" height="28" rx="14" fill="#fff7e6" stroke="#b8860b" stroke-width="1.5"/>
+  <text x="800" y="155" font-size="13.5" font-weight="bold" fill="#b8860b" text-anchor="middle">TLS  ·  port 443  ·  wss://</text>
+
+  <!-- ═══════════════ LINK: HOST ↔ RELAY ═══════════════ -->
+  <line x1="430" y1="292" x2="588" y2="292" stroke="#0b6b7a" stroke-width="3" marker-end="url(#ar)"/>
+  <line x1="588" y1="322" x2="430" y2="322" stroke="#0b6b7a" stroke-width="3" marker-end="url(#ar)"/>
+  <text x="509" y="282" font-size="12.5" font-weight="bold" fill="#0b6b7a" text-anchor="middle">WSS :443</text>
+  <text x="509" y="338" font-size="12" fill="#5c7076" text-anchor="middle">snapshot 30×/s</text>
+
+  <!-- ═══════════════ LINK: RELAY ↔ GUESTS ═══════════════ -->
+  <line x1="1012" y1="222" x2="1152" y2="222" stroke="#2f80ed" stroke-width="3" marker-end="url(#arB)"/>
+  <line x1="1152" y1="252" x2="1012" y2="252" stroke="#2f80ed" stroke-width="3" marker-end="url(#arB)"/>
+  <text x="1082" y="212" font-size="12.5" font-weight="bold" fill="#2f80ed" text-anchor="middle">WSS :443</text>
+
+  <line x1="1012" y1="368" x2="1152" y2="368" stroke="#2f80ed" stroke-width="3" marker-end="url(#arB)"/>
+  <line x1="1152" y1="398" x2="1012" y2="398" stroke="#2f80ed" stroke-width="3" marker-end="url(#arB)"/>
+  <text x="1082" y="358" font-size="12.5" font-weight="bold" fill="#2f80ed" text-anchor="middle">WSS :443</text>
+
+  <!-- ═══════════════ MESSAGE FLOW — numbered ═══════════════ -->
+  <text x="50" y="512" font-size="19" font-weight="bold" fill="#12313a">Message flow — from opening the link to closing the game</text>
+
+  <!-- step rows -->
+  <g font-size="14">
+    <!-- row 1 -->
+    <circle cx="66" cy="552" r="15" fill="#2f80ed"/><text x="66" y="558" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+    <text x="94" y="550" font-weight="bold" fill="#1a2b32">Guest opens a WebSocket to wss://host/relay and sends</text>
+    <text x="94" y="570" font-size="13" font-family="Courier New, monospace" fill="#5c7076">{type:"hello", role:"guest", code:"K7M2QX", name:"…"}</text>
+
+    <circle cx="66" cy="612" r="15" fill="#2e8b57"/><text x="66" y="618" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+    <text x="94" y="610" font-weight="bold" fill="#1a2b32">Relay looks the code up in the room registry</text>
+    <text x="94" y="630" font-size="13" fill="#5c7076">not found → <tspan font-family="Courier New, monospace">peer-unavailable</tspan> ·  full → <tspan font-family="Courier New, monospace">room-full</tspan> ·  ok → <tspan font-family="Courier New, monospace">ready</tspan></text>
+
+    <circle cx="66" cy="672" r="15" fill="#b8860b"/><text x="66" y="678" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+    <text x="94" y="670" font-weight="bold" fill="#1a2b32">Relay tells the host someone arrived, host answers with a seat</text>
+    <text x="94" y="690" font-size="13" font-family="Courier New, monospace" fill="#5c7076">relay → host: {type:"peer-joined", meta}   ·   host → guest: {t:"welcome", slot, members}</text>
+  </g>
+
+  <g font-size="14">
+    <circle cx="836" cy="552" r="15" fill="#0b6b7a"/><text x="836" y="558" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+    <text x="864" y="550" font-weight="bold" fill="#1a2b32">Guest sends input 30×/s — 12-byte binary frame</text>
+    <text x="864" y="570" font-size="13" font-family="Courier New, monospace" fill="#5c7076">Int16Array [1901, x, z, aim, held, run]</text>
+
+    <circle cx="836" cy="612" r="15" fill="#0b6b7a"/><text x="836" y="618" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+    <text x="864" y="610" font-weight="bold" fill="#1a2b32">Relay tags the sender, forwards to the host untouched</text>
+    <text x="864" y="630" font-size="13" fill="#5c7076">so two players' inputs can never be swapped</text>
+
+    <circle cx="836" cy="672" r="15" fill="#0b6b7a"/><text x="836" y="678" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">6</text>
+    <text x="864" y="670" font-weight="bold" fill="#1a2b32">Host broadcasts a snapshot 30×/s — 100 bytes per raft</text>
+    <text x="864" y="690" font-size="13" font-family="Courier New, monospace" fill="#5c7076">Int16Array [1701, run, seq, x, y, z, yaw, vx, vz, …]</text>
+  </g>
+
+  <circle cx="66" cy="732" r="15" fill="#c0392b"/><text x="66" y="738" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">7</text>
+  <text x="94" y="730" font-weight="bold" fill="#1a2b32">Guest interpolates 80 ms in the past and draws a smooth raft</text>
+  <text x="94" y="750" font-size="13" fill="#5c7076">sequence numbers drop stale or missing snapshots · backpressure skips frames above 24 KB buffered</text>
+
+  <line x1="50" y1="782" x2="1550" y2="782" stroke="#d8e0e4" stroke-width="2"/>
+
+  <!-- ═══════════════ BOTTOM: WHY + NUMBERS ═══════════════ -->
+  <text x="50" y="822" font-size="19" font-weight="bold" fill="#12313a">Why the relay, and what it costs</text>
+
+  <!-- blocked alternative -->
+  <rect x="50" y="844" width="470" height="196" rx="10" fill="#fdf3f2" stroke="#e8c4bf" stroke-width="1.5"/>
+  <text x="72" y="876" font-size="15" font-weight="bold" fill="#c0392b">✕  The path we removed — peer-to-peer</text>
+  <rect x="72" y="894" width="86" height="40" rx="6" fill="#fff" stroke="#c0392b" stroke-width="1.5"/>
+  <text x="115" y="919" font-size="12.5" fill="#1a2b32" text-anchor="middle">Player A</text>
+  <line x1="158" y1="914" x2="228" y2="914" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="5 5" marker-end="url(#arR)"/>
+  <rect x="228" y="892" width="104" height="44" rx="6" fill="#fff" stroke="#c0392b" stroke-width="2"/>
+  <text x="280" y="911" font-size="11.5" font-weight="bold" fill="#c0392b" text-anchor="middle">FIREWALL</text>
+  <text x="280" y="927" font-size="10.5" fill="#5c7076" text-anchor="middle">UDP · port 3478</text>
+  <line x1="332" y1="914" x2="402" y2="914" stroke="#c0392b" stroke-width="2.5" stroke-dasharray="5 5" marker-end="url(#arR)"/>
+  <rect x="402" y="894" width="86" height="40" rx="6" fill="#fff" stroke="#c0392b" stroke-width="1.5"/>
+  <text x="445" y="919" font-size="12.5" fill="#1a2b32" text-anchor="middle">Player B</text>
+  <text x="72" y="966" font-size="13" fill="#7d3b33">Direct WebRTC needs a UDP hole-punch or a TURN</text>
+  <text x="72" y="986" font-size="13" fill="#7d3b33">relay on port 3478. Restricted networks block both,</text>
+  <text x="72" y="1006" font-size="13" fill="#7d3b33">which is why room codes failed there but other</text>
+  <text x="72" y="1026" font-size="13" fill="#7d3b33">browser games (pure port 443) kept working.</text>
+
+  <!-- what it costs -->
+  <rect x="540" y="844" width="470" height="196" rx="10" fill="#f2f9f4" stroke="#bfe0cb" stroke-width="1.5"/>
+  <text x="562" y="876" font-size="15" font-weight="bold" fill="#2e8b57">✓  What the relay costs and saves</text>
+  <text x="562" y="906" font-size="13.5" fill="#2c4a37">• Adds roughly one network hop of latency</text>
+  <text x="562" y="930" font-size="13.5" fill="#2c4a37">• Carries no game logic, so it is cheap to run</text>
+  <text x="562" y="954" font-size="13.5" fill="#2c4a37">• No STUN or TURN accounts to pay for</text>
+  <text x="562" y="978" font-size="13.5" fill="#2c4a37">• Works behind any firewall that allows websites</text>
+  <text x="562" y="1002" font-size="13.5" fill="#2c4a37">• PeerJS kept as an automatic fallback, so</text>
+  <text x="584" y="1022" font-size="13.5" fill="#2c4a37">LAN play and unrestricted networks still work</text>
+
+  <!-- numbers strip -->
+  <rect x="1030" y="844" width="520" height="196" rx="10" fill="#f4f8fa" stroke="#cfdde3" stroke-width="1.5"/>
+  <text x="1052" y="876" font-size="15" font-weight="bold" fill="#12313a">Measured characteristics</text>
+
+  <text x="1052" y="912" font-size="13" fill="#5c7076">Port</text>
+  <text x="1330" y="912" font-size="14" font-weight="bold" fill="#0b6b7a" text-anchor="end">443 (WSS)</text>
+  <line x1="1052" y1="920" x2="1528" y2="920" stroke="#e2eaee"/>
+
+  <text x="1052" y="944" font-size="13" fill="#5c7076">Bandwidth per guest</text>
+  <text x="1330" y="944" font-size="14" font-weight="bold" fill="#0b6b7a" text-anchor="end">≈ 12 KB/s</text>
+  <line x1="1052" y1="952" x2="1528" y2="952" stroke="#e2eaee"/>
+
+  <text x="1052" y="976" font-size="13" fill="#5c7076">Physics / network rate</text>
+  <text x="1330" y="976" font-size="14" font-weight="bold" fill="#0b6b7a" text-anchor="end">64 Hz / 30 Hz</text>
+  <line x1="1052" y1="984" x2="1528" y2="984" stroke="#e2eaee"/>
+
+  <text x="1052" y="1008" font-size="13" fill="#5c7076">Room codes possible</text>
+  <text x="1330" y="1008" font-size="14" font-weight="bold" fill="#0b6b7a" text-anchor="end">32⁶ = 1.07 billion</text>
+  <line x1="1052" y1="1016" x2="1528" y2="1016" stroke="#e2eaee"/>
+
+  <text x="1052" y="1032" font-size="11.5" fill="#8a9ba1">6 characters · alphabet excludes I, O, 0, 1 to avoid misreading</text>
+
+  <!-- footer -->
+  <line x1="50" y1="1108" x2="1550" y2="1108" stroke="#d8e0e4" stroke-width="1.5"/>
+  <text x="50" y="1136" font-size="12.5" fill="#8a9ba1">Figure 1 — System architecture and message flow, Raft Together online play. Every client keeps exactly one outbound WebSocket on port 443; the relay forwards packets between the host and the guests and holds no game state of its own.</text>
+  <text x="50" y="1158" font-size="12.5" fill="#8a9ba1">Host is authoritative: it alone simulates the world, so all guests converge on one truth. Guests send intent, never positions.</text>
+</svg>
